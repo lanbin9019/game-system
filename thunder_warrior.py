@@ -179,23 +179,34 @@ class Enemy(pygame.sprite.Sprite):
         self.max_hp = self.hp
         self.points = self.max_hp
         self.exp_value = self.max_hp // 2
-        self.last_shot = pygame.time.get_ticks()
+        self.last_shot = None  # 初始化为None，表示还未开始射击计时
         self.shoot_delay = level_config["enemy_shoot_delay"]  # 根据关卡配置调整射击延迟
+        self.has_entered_screen = False  # 标记是否已进入屏幕
 
     def update(self):
         self.rect.x += self.speedx
         self.rect.y += self.speedy
+        
+        # 检查是否已进入屏幕边缘（只要有任何一部分进入屏幕就立即射击）
+        if not self.has_entered_screen and self.rect.bottom >= 0:
+            self.has_entered_screen = True
+            # 设置为 shoot_delay 之前的时间，这样第一次检查就能立即满足射击条件
+            self.last_shot = pygame.time.get_ticks() - self.shoot_delay
+        
         if self.rect.top > HEIGHT + 10:
             self.rect.x = random.randrange(0, WIDTH - self.rect.width)
             self.rect.y = random.randrange(-100, -40)
             base_speed = random.randrange(1, 3)
             self.speedy = int(base_speed * self.level_config["enemy_speed_multiplier"])
+            self.has_entered_screen = False  # 重置状态
+            self.last_shot = None  # 重置射击计时
         
-        # 敌人射击
-        now = pygame.time.get_ticks()
-        if now - self.last_shot > self.shoot_delay:
-            self.last_shot = now
-            self.shoot()
+        # 敌人射击 - 只有进入屏幕后才开始射击
+        if self.has_entered_screen and self.last_shot is not None:
+            now = pygame.time.get_ticks()
+            if now - self.last_shot > self.shoot_delay:
+                self.last_shot = now
+                self.shoot()
 
     def shoot(self):
         bullet = EnemyBullet(self.rect.centerx, self.rect.bottom)
@@ -220,31 +231,41 @@ class Boss(pygame.sprite.Sprite):
         self.points = self.max_hp * 2
         self.exp_value = self.max_hp
         self.direction = 1
-        self.last_shot = pygame.time.get_ticks()
+        self.last_shot = None  # 初始化为None，表示还未开始射击计时
         self.shoot_delay = level_config["boss_shoot_delay"]  # 根据关卡配置调整射击延迟
-        self.last_special_shot = pygame.time.get_ticks()
+        self.last_special_shot = None  # 初始化为None
         self.special_shot_delay = 3000
+        self.has_entered_position = False  # 标记是否已到达指定位置
 
     def update(self):
         # 入场动画
         if self.rect.y < 50:
             self.rect.y += self.speedy
         else:
+            # 到达位置后开始射击计时
+            if not self.has_entered_position:
+                self.has_entered_position = True
+                self.last_shot = pygame.time.get_ticks()
+                self.last_special_shot = pygame.time.get_ticks()
+            
             # 左右移动
             self.rect.x += self.speedx * self.direction
             if self.rect.right >= WIDTH or self.rect.left <= 0:
                 self.direction *= -1
         
-        # Boss射击
-        now = pygame.time.get_ticks()
-        if now - self.last_shot > self.shoot_delay:
-            self.last_shot = now
-            self.shoot()
+        # Boss射击 - 只有到达位置后才开始射击
+        if self.has_entered_position and self.last_shot is not None:
+            now = pygame.time.get_ticks()
+            if now - self.last_shot > self.shoot_delay:
+                self.last_shot = now
+                self.shoot()
         
-        # Boss特殊攻击
-        if now - self.last_special_shot > self.special_shot_delay:
-            self.last_special_shot = now
-            self.special_attack()
+        # Boss特殊攻击 - 只有到达位置后才开始攻击
+        if self.has_entered_position and self.last_special_shot is not None:
+            now = pygame.time.get_ticks()
+            if now - self.last_special_shot > self.special_shot_delay:
+                self.last_special_shot = now
+                self.special_attack()
 
     def shoot(self):
         for i in range(3):
@@ -334,6 +355,10 @@ def show_game_over_screen(score, level, total_score):
                 waiting = False
 
 # 关卡配置 - 定义每个关卡的参数
+# 游戏速度区间
+MIN_FPS = 30
+MAX_FPS = 60
+
 LEVEL_CONFIG = {
     1: {
         "enemies_to_kill": 5,  # 第一关简单，击杀5个敌人后出现Boss
@@ -343,7 +368,8 @@ LEVEL_CONFIG = {
         "enemy_shoot_delay": 3000,  # 敌人射击间隔长
         "boss_hp_multiplier": 0.6,  # Boss血量低
         "boss_shoot_delay": 2000,  # Boss射击间隔长
-        "background": BLACK
+        "background": BLACK,
+        "fps": MIN_FPS  # 第一关使用最小速度
     },
     2: {
         "enemies_to_kill": 8,
@@ -353,7 +379,8 @@ LEVEL_CONFIG = {
         "enemy_shoot_delay": 2500,
         "boss_hp_multiplier": 0.8,
         "boss_shoot_delay": 1800,
-        "background": (20, 20, 40)
+        "background": (20, 20, 40),
+        "fps": 38  # 第二关速度
     },
     3: {
         "enemies_to_kill": 12,
@@ -363,7 +390,8 @@ LEVEL_CONFIG = {
         "enemy_shoot_delay": 2000,
         "boss_hp_multiplier": 1.0,
         "boss_shoot_delay": 1500,
-        "background": (40, 20, 20)
+        "background": (40, 20, 20),
+        "fps": 45  # 第三关速度
     },
     4: {
         "enemies_to_kill": 15,
@@ -373,7 +401,8 @@ LEVEL_CONFIG = {
         "enemy_shoot_delay": 1800,
         "boss_hp_multiplier": 1.3,
         "boss_shoot_delay": 1300,
-        "background": (20, 40, 40)
+        "background": (20, 40, 40),
+        "fps": 53  # 第四关速度
     },
     5: {
         "enemies_to_kill": 20,
@@ -383,7 +412,8 @@ LEVEL_CONFIG = {
         "enemy_shoot_delay": 1500,
         "boss_hp_multiplier": 1.6,
         "boss_shoot_delay": 1000,
-        "background": (30, 30, 50)
+        "background": (30, 30, 50),
+        "fps": MAX_FPS  # 第五关及以后使用最大速度
     }
 }
 
@@ -403,6 +433,7 @@ def get_level_config(level):
         base_config["enemy_shoot_delay"] = max(1000, 1500 - level_diff * 100)
         base_config["boss_hp_multiplier"] = 1.6 + level_diff * 0.3
         base_config["boss_shoot_delay"] = max(700, 1000 - level_diff * 50)
+        base_config["fps"] = MAX_FPS  # 超过5关保持最大速度
         return base_config
 
 # 关卡系统
@@ -493,8 +524,8 @@ def game_loop():
             last_enemy_spawn = pygame.time.get_ticks()
             game_over = False
         
-        # 保持循环运行在正确的速度
-        clock.tick(FPS)
+        # 保持循环运行在正确的速度 - 使用关卡配置中的FPS
+        clock.tick(level_system.config["fps"])
         
         # 事件处理
         for event in pygame.event.get():
